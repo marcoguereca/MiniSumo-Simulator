@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniSumo Simulator · Marco Güereca</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101318;color:#f4f5f8;font:16px/1.5 system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:24px}header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}header,footer{padding:12px 0;border-bottom:1px solid #34383e;color:#b7c0cd;font-size:14px}a{color:#cbd9ed}article{display:grid;grid-template-columns:1.5fr 1fr;gap:5%;align-items:center;padding:28px 0}canvas{width:100%;display:block}h1{font-size:clamp(27px,4vw,42px);letter-spacing:-.05em;line-height:1.08;margin:0}p{color:#b7c0cd}button{color:inherit;border:1px solid #444d5a;background:#232934;padding:11px 15px;border-radius:8px;font:inherit;cursor:pointer;touch-action:none;user-select:none}button:hover,button:active{background:#424e60}#start{background:#ff8047;color:#161719;border:0;font-weight:bold;flex:1}input{accent-color:#ff8047;width:100%;margin:12px 0 18px}output{font-variant-numeric:tabular-nums}.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:14px}.pad button{font-size:21px;padding:6px}.pad button:first-child{grid-column:2}.pad button:nth-child(2){grid-column:1}#status{color:#ff9c6c;font-weight:600;margin:18px 0}footer{border-top:1px solid #34383e;border-bottom:0;flex-wrap:wrap}small{color:#b7c0cd}@media(max-width:700px){main{padding:12px 18px}article{display:flex;flex-direction:column;gap:12px;padding:12px 0}canvas{max-width:38vh}section{width:100%}p,#status{margin:9px 0}header{font-size:12px}}
+</style></head>
+<body><main><header><b>DELTA / MINI SUMO</b><a href="https://github.com/marcoguereca/MiniSumo-Simulator">Python source ↗</a></header>
+<article><canvas width="980" height="980" aria-label="Sumo ring with an orange player and blue opponent"></canvas>
+<section><h1>MiniSumo Simulator</h1><p>Drive the orange robot. Push the blue bot past the white edge before it pushes you out.</p>
+<div class="line"><label for="power">Motor power</label><output id="value">100%</output></div><input id="power" type="range" min="15" max="100" value="100">
+<div class="line"><label for="track">Track width</label><output id="mm">54 mm</output></div><input id="track" type="range" min="40" max="85" value="54">
+<div class="line"><button id="start">Start round</button><button id="reset">Reset</button></div>
+<div class="pad"><button aria-label="Forward" data-key="ArrowUp">↑</button><button aria-label="Turn left" data-key="ArrowLeft">←</button><button aria-label="Reverse" data-key="ArrowDown">↓</button><button aria-label="Turn right" data-key="ArrowRight">→</button></div>
+<div role="status" id="status">Ready · Use the arrows or touch controls</div>
+<small>Browser practice mode · 77 cm ring, fixed 60 Hz physics. Contact and traction are simplified.</small></section></article>
+<footer><a href="https://github.com/marcoguereca">Marco Güereca</a><span>Full parameter editor and two-player mode in Python</span></footer></main>
+<script>
+const $=s=>document.querySelector(s),c=$('canvas').getContext('2d'),keys=new Set(),start=$('#start'),statusBox=$('#status'),power=$('#power'),track=$('#track');
+let a,b,running,done,acc=0,last=0;
+function reset(){running=done=false;keys.clear();a={x:-.235,y:0,t:0,l:0,r:0};b={x:.235,y:0,t:Math.PI};start.textContent='Start round';statusBox.textContent='Ready · Use the arrows or touch controls';draw()}
+function toggle(){if(done)reset();running=!running;start.textContent=running?'Pause':'Resume';statusBox.textContent=running?'Round in progress':'Paused';keys.clear()}
+start.onclick=toggle;$('#reset').onclick=reset;
+power.oninput=()=>$('#value').textContent=power.value+'%';track.oninput=()=>$('#mm').textContent=track.value+' mm';
+onkeydown=e=>{if(e.key.startsWith('Arrow')&&e.target.tagName!=='INPUT'){e.preventDefault();keys.add(e.key)}};
+onkeyup=e=>keys.delete(e.key);onblur=()=>{keys.clear();if(running)toggle()};
+for(const btn of document.querySelectorAll('[data-key]')){btn.onpointerdown=e=>{btn.setPointerCapture(e.pointerId);keys.add(btn.dataset.key)};btn.onlostpointercapture=()=>keys.delete(btn.dataset.key);btn.onpointercancel=btn.onpointerup=btn.onlostpointercapture}
+const clamp=x=>Math.min(1,Math.max(-1,x)),dist=o=>Math.hypot(o.x,o.y);
+function advance(o,v){o.x+=Math.cos(o.t)*v/60;o.y+=Math.sin(o.t)*v/60}
+function step(){
+ const f=keys.has('ArrowUp')-keys.has('ArrowDown'),turn=keys.has('ArrowRight')-keys.has('ArrowLeft'),max=9*power.value/100/.137;
+ const J=1e-6+(.022+.485)*.0145**2/2,alpha=Math.min(1,.119*.137/(60*J*1.875));
+ a.l+=alpha*(clamp(f-turn*.5)*max-a.l);a.r+=alpha*(clamp(f+turn*.5)*max-a.r);
+ a.t+=(a.r-a.l)*.0145/(track.value/1000)/60;const v=(a.r+a.l)*.0145/2;advance(a,v);
+ b.t=Math.atan2(a.y-b.y,a.x-b.x);advance(b,.35);
+ let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+ if(d<.08){let q=(.08-d)/2/(d||1);a.x-=dx*q;a.y-=dy*q;b.x+=dx*q;b.y+=dy*q;
+ if(v>0){b.x+=Math.cos(a.t)*v*.8/60;b.y+=Math.sin(a.t)*v*.8/60;advance(a,-.2*v)}
+ a.x+=Math.cos(b.t)*.35*.8/60;a.y+=Math.sin(b.t)*.35*.8/60;advance(b,-.07)}
+ if(dist(a)>.385||dist(b)>.385){running=false;done=true;start.textContent='Play again';statusBox.textContent=dist(b)>.385?'You win · Blue out':'Bot wins · Orange out'}
+}
+function disk(r,color){c.fillStyle=color;c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.fill()}
+function robot(o,color){c.save();c.translate(o.x*1140,-o.y*1140);c.rotate(-o.t);c.fillStyle='#07090c';c.fillRect(-43,-46,88,94);c.fillStyle=color;c.fillRect(-43,-35,84,70);c.fillStyle='#171a22';c.fillRect(-24,-25,33,50);c.fillStyle='#e4eaf2';c.fillRect(37,-42,9,84);c.beginPath();c.moveTo(31,0);c.lineTo(14,-11);c.lineTo(14,11);c.fill();c.restore()}
+function draw(){c.setTransform(1,0,0,1,490,490);c.clearRect(-490,-490,980,980);disk(461,'#262d37');disk(439,'#f0f4fa');disk(410,'#181e27');c.fillStyle='#884c35';for(let x of [-108,100])c.fillRect(x,-67,8,134);robot(a,'#ff8047');robot(b,'#62aaff')}
+function frame(ms){if(running){acc+=Math.min(100,ms-last);while(acc>=1000/60&&running){step();acc-=1000/60}draw()}else acc=0;last=ms;requestAnimationFrame(frame)}
+reset();requestAnimationFrame(frame);
+</script></body></html>
